@@ -5,7 +5,7 @@ const dbPath = path.join(__dirname, "tokens.db");
 
 const db = new sqlite3.Database(dbPath, (err) => {
   if (err) {
-    console.error("❌ Failed to connect to SQLite:", err);
+    console.error("❌ Failed to connect to DB:", err);
   } else {
     console.log("✅ SQLite connected at", dbPath);
   }

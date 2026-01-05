@@ -1,16 +1,28 @@
 const express = require("express");
 const crypto = require("crypto");
+const rateLimit = require("express-rate-limit");
+
 const auth = require("./auth");
 const db = require("./database");
 
 const app = express();
 app.use(express.json());
 
-function generateToken() {
-  return crypto.randomBytes(32).toString("hex");
-}
+/**
+ * Rate limiter (global)
+ */
+const limiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 30, // 30 requests per IP per minute
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
-// Roblox creates token
+app.use(limiter);
+
+/**
+ * Create token (Roblox)
+ */
 app.post("/create-token", auth, (req, res) => {
   const { userId, productId } = req.body;
 
@@ -18,18 +30,20 @@ app.post("/create-token", auth, (req, res) => {
     return res.status(400).json({ error: "Missing data" });
   }
 
-  const token = generateToken();
+  const token = crypto.randomBytes(32).toString("hex");
   const id = crypto.randomUUID();
   const now = Date.now();
 
   db.run(
-    `INSERT INTO tokens (id, token, userId, productId, createdAt)
-     VALUES (?, ?, ?, ?, ?)`,
+    `
+    INSERT INTO tokens (id, token, userId, productId, createdAt)
+    VALUES (?, ?, ?, ?, ?)
+    `,
     [id, token, userId, productId, now],
     (err) => {
       if (err) {
-        console.error(err);
-        return res.status(500).json({ error: "DB error" });
+        console.error("DB error:", err);
+        return res.status(500).json({ error: "Database error" });
       }
 
       res.json({ token });
@@ -37,7 +51,9 @@ app.post("/create-token", auth, (req, res) => {
   );
 });
 
-// Discord redeems token
+/**
+ * Redeem token (Discord bot)
+ */
 app.post("/redeem-token", (req, res) => {
   const { token } = req.body;
 
@@ -58,20 +74,27 @@ app.post("/redeem-token", (req, res) => {
       }
 
       db.run(
-        `UPDATE tokens SET redeemed = 1, redeemedAt = ? WHERE token = ?`,
-        [Date.now(), token]
+        `
+        UPDATE tokens
+        SET redeemed = 1, redeemedAt = ?
+        WHERE token = ?
+        `,
+        [Date.now(), token],
+        () => {
+          res.json({
+            success: true,
+            userId: row.userId,
+            productId: row.productId,
+          });
+        }
       );
-
-      res.json({
-        success: true,
-        userId: row.userId,
-        productId: row.productId,
-      });
     }
   );
 });
 
-// Health check
+/**
+ * Health check
+ */
 app.get("/", (req, res) => {
   res.json({ status: "Luna Luxe API online" });
 });
