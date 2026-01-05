@@ -1,30 +1,16 @@
-// =======================
-// Imports
-// =======================
-
 const express = require("express");
 const crypto = require("crypto");
 const auth = require("./auth");
-const db = require("./database"); // ✅ USE THE DB MODULE
+const db = require("./database");
 
 const app = express();
 app.use(express.json());
 
-// =======================
-// Helpers
-// =======================
-
 function generateToken() {
-  return crypto.randomBytes(32).toString("hex"); // 64 chars
+  return crypto.randomBytes(32).toString("hex");
 }
 
-// =======================
-// Routes
-// =======================
-
-/**
- * Roblox calls this when a purchase happens
- */
+// Roblox creates token
 app.post("/create-token", auth, (req, res) => {
   const { userId, productId } = req.body;
 
@@ -36,22 +22,22 @@ app.post("/create-token", auth, (req, res) => {
   const id = crypto.randomUUID();
   const now = Date.now();
 
-  try {
-    db.prepare(`
-      INSERT INTO tokens (id, token, userId, productId, createdAt)
-      VALUES (?, ?, ?, ?, ?)
-    `).run(id, token, userId, productId, now);
+  db.run(
+    `INSERT INTO tokens (id, token, userId, productId, createdAt)
+     VALUES (?, ?, ?, ?, ?)`,
+    [id, token, userId, productId, now],
+    (err) => {
+      if (err) {
+        console.error(err);
+        return res.status(500).json({ error: "DB error" });
+      }
 
-    res.json({ token });
-  } catch (err) {
-    console.error("❌ DB insert failed:", err);
-    res.status(500).json({ error: "Database error" });
-  }
+      res.json({ token });
+    }
+  );
 });
 
-/**
- * Discord bot calls this to redeem
- */
+// Discord redeems token
 app.post("/redeem-token", (req, res) => {
   const { token } = req.body;
 
@@ -59,45 +45,38 @@ app.post("/redeem-token", (req, res) => {
     return res.status(400).json({ error: "Missing token" });
   }
 
-  const row = db
-    .prepare(`SELECT * FROM tokens WHERE token = ?`)
-    .get(token);
+  db.get(
+    `SELECT * FROM tokens WHERE token = ?`,
+    [token],
+    (err, row) => {
+      if (err || !row) {
+        return res.status(400).json({ error: "Invalid token" });
+      }
 
-  if (!row) {
-    return res.status(400).json({ error: "Invalid token" });
-  }
+      if (row.redeemed) {
+        return res.status(400).json({ error: "Token already used" });
+      }
 
-  if (row.redeemed) {
-    return res.status(400).json({ error: "Token already used" });
-  }
+      db.run(
+        `UPDATE tokens SET redeemed = 1, redeemedAt = ? WHERE token = ?`,
+        [Date.now(), token]
+      );
 
-  db.prepare(`
-    UPDATE tokens
-    SET redeemed = 1, redeemedAt = ?
-    WHERE token = ?
-  `).run(Date.now(), token);
-
-  res.json({
-    success: true,
-    userId: row.userId,
-    productId: row.productId,
-  });
+      res.json({
+        success: true,
+        userId: row.userId,
+        productId: row.productId,
+      });
+    }
+  );
 });
 
-// =======================
-// Health Check
-// =======================
-
+// Health check
 app.get("/", (req, res) => {
   res.json({ status: "Luna Luxe API online" });
 });
 
-// =======================
-// Start Server
-// =======================
-
 const PORT = process.env.PORT || 3000;
-
 app.listen(PORT, () => {
-  console.log(`🚀 API running on port ${PORT}`);
+  console.log(`API running on port ${PORT}`);
 });
