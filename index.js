@@ -3,7 +3,9 @@
 const express = require("express");
 const crypto = require("crypto");
 const auth = require("./auth");
-const db = require("./database");
+
+const Database = require("better-sqlite3");
+const db = new Database("database.js");
 
 const app = express();
 app.use(express.json());
