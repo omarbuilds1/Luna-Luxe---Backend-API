@@ -1,19 +1,13 @@
-const sqlite3 = require("sqlite3").verbose();
+const Database = require("better-sqlite3");
 const path = require("path");
 
-const db = new sqlite3.Database(
-  path.join(__dirname, "tokens.db"),
-  (err) => {
-    if (err) {
-      console.error("❌ Failed to connect to DB:", err);
-    } else {
-      console.log("✅ SQLite database connected");
-    }
-  }
-);
+// Absolute path so Render + local both behave
+const dbPath = path.join(__dirname, "luna_luxe.db");
 
-// Create tokens table
-db.run(`
+const db = new Database(dbPath);
+
+// Create table
+db.prepare(`
   CREATE TABLE IF NOT EXISTS tokens (
     id TEXT PRIMARY KEY,
     token TEXT UNIQUE,
@@ -23,6 +17,8 @@ db.run(`
     createdAt INTEGER,
     redeemedAt INTEGER
   )
-`);
+`).run();
+
+console.log("✅ SQLite database ready:", dbPath);
 
 module.exports = db;
