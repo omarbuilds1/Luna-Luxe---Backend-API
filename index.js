@@ -1,7 +1,5 @@
 const express = require("express");
 const crypto = require("crypto");
-const { v4: uuidv4 } = require("uuid");
-
 const auth = require("./auth");
 const db = require("./database");
 
@@ -29,7 +27,7 @@ app.post("/create-token", auth, (req, res) => {
   }
 
   const token = crypto.randomBytes(32).toString("hex");
-  const id = uuidv4();
+  const id = crypto.randomUUID();
   const now = Date.now();
 
   db.run(
