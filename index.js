@@ -20,6 +20,14 @@ const limiter = rateLimit({
 
 app.use(limiter);
 
+function botAuth(req, res, next) {
+  const secret = req.headers["x-bot-secret"];
+  if (secret !== process.env.DISCORD_BOT_SECRET) {
+    return res.status(401).json({ error: "Unauthorized bot" });
+  }
+  next();
+}
+
 /**
  * Create token (Roblox)
  */
@@ -54,7 +62,7 @@ app.post("/create-token", auth, (req, res) => {
 /**
  * Redeem token (Discord bot)
  */
-app.post("/redeem-token", (req, res) => {
+app.post("/redeem-token", botAuth, async (req, res) => {
   const { token } = req.body;
 
   if (!token) {
