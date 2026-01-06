@@ -1,9 +1,21 @@
-const AUTH_KEY = "LUNA_LUXE_AUTH_V1_DJJH189DNS08MDPXX_M921B1ZNDFI31DNNZX_OIUPSZCCSDMVNXLZA_DHSI27NNZCNUTENM_HTTP2026LLS";
-
 module.exports = (req, res, next) => {
-  const apiKey = req.headers["x-api-key"];
+  console.log("HEADERS:", req.headers);
+  console.log("API_SECRET ENV:", process.env.API_SECRET);
 
-  if (!apiKey || apiKey !== process.env.API_SECRET) {
+  const authHeader = req.headers.authorization;
+  const apiKeyHeader = req.headers["x-api-key"];
+
+  let token = null;
+
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    token = authHeader.split(" ")[1];
+  } else if (apiKeyHeader) {
+    token = apiKeyHeader;
+  }
+
+  console.log("TOKEN RECEIVED:", token);
+
+  if (!token || token !== process.env.API_SECRET) {
     return res.status(401).json({ error: "Unauthorized" });
   }
 
