@@ -40,16 +40,17 @@ app.post("/create-token", auth, (req, res) => {
     return res.status(400).json({ error: "Missing data" });
   }
 
+  const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000; // 7 days
   const token = crypto.randomBytes(32).toString("hex");
   const id = crypto.randomUUID();
   const now = Date.now();
 
   db.run(
     `
-    INSERT INTO tokens (id, token, userId, productId, createdAt)
-    VALUES (?, ?, ?, ?, ?)
+    INSERT INTO tokens (id, token, userId, productId, createdAt, expiresAt)
+    VALUES (?, ?, ?, ?, ?, ?)
     `,
-    [id, token, userId, productId, now],
+    [id, token, userId, productId, now, expiresAt],
     (err) => {
       if (err) {
         console.error("DB error:", err);
@@ -81,6 +82,10 @@ app.post("/redeem-token", botAuth, async (req, res) => {
 
       if (row.redeemed) {
         return res.status(400).json({ error: "Token already used" });
+      }
+
+      if (Date.now() > row.expiresAt) {
+        return res.status(400).json({ error: "Token expired" });
       }
 
       db.run(

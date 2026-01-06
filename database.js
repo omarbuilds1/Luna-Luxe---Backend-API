@@ -19,6 +19,7 @@ db.run(`
     productId TEXT,
     redeemed INTEGER DEFAULT 0,
     createdAt INTEGER,
+    expiresAt INTEGER,
     redeemedAt INTEGER
   )
 `);
