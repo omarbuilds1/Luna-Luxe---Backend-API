@@ -8,6 +8,8 @@ const db = require("./database");
 const app = express();
 app.use(express.json());
 
+app.set("trust proxy", 1);
+
 /**
  * Rate limiter (global)
  */
