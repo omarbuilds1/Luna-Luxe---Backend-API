@@ -34,7 +34,7 @@ app.get("/receipt/:receiptNumber", botAuth, (req, res) => {
   const { receiptNumber } = req.params;
 
   db.get(
-    `SELECT * FROM tokens WHERE receiptNumber = ?`,
+    `SELECT * FROM receipts WHERE receiptNumber = ?`,
     [receiptNumber],
     (err, row) => {
       if (err || !row) {
@@ -67,19 +67,41 @@ app.post("/create-token", auth, (req, res) => {
   const id = crypto.randomUUID();
   const now = Date.now();
 
+  const year = new Date().getFullYear();
+  const receiptNumber = `LL-${year}-${Math.floor(100000 + Math.random() * 900000)}`;
+
   db.run(
     `
-    INSERT INTO tokens (id, token, userId, productId, createdAt, expiresAt)
-    VALUES (?, ?, ?, ?, ?, ?)
-    `,
-    [id, token, userId, productId, now, expiresAt],
+  INSERT INTO tokens (
+    id,
+    token,
+    userId,
+    productId,
+    receiptNumber,
+    createdAt,
+    expiresAt
+  )
+  VALUES (?, ?, ?, ?, ?, ?, ?)
+  `,
+    [
+      id,
+      token,
+      userId,
+      productId,
+      receiptNumber,
+      now,
+      expiresAt,
+    ],
     (err) => {
       if (err) {
         console.error("DB error:", err);
         return res.status(500).json({ error: "Database error" });
       }
 
-      res.json({ token });
+      res.json({
+        token,
+        receiptNumber, // 👈 return this to the bot
+      });
     }
   );
 });
@@ -87,11 +109,11 @@ app.post("/create-token", auth, (req, res) => {
 /**
  * Redeem token (Discord bot)
  */
-app.post("/redeem-token", botAuth, async (req, res) => {
-  const { token } = req.body;
+app.post("/redeem-token", botAuth, (req, res) => {
+  const { token, discordId } = req.body;
 
-  if (!token) {
-    return res.status(400).json({ error: "Missing token" });
+  if (!token || !discordId) {
+    return res.status(400).json({ error: "Missing token or discordId" });
   }
 
   db.get(
@@ -110,46 +132,55 @@ app.post("/redeem-token", botAuth, async (req, res) => {
         return res.status(400).json({ error: "Token expired" });
       }
 
-      const receiptId = crypto.randomUUID();
-      const receiptNumber = `LL-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
       const redeemedAt = Date.now();
+      const receiptId = crypto.randomUUID();
 
       db.run(
         `
-  UPDATE tokens
-  SET redeemed = 1, redeemedAt = ?
-  WHERE token = ?
-  `,
+        UPDATE tokens
+        SET redeemed = 1, redeemedAt = ?
+        WHERE token = ?
+        `,
         [redeemedAt, token],
-        () => {
+        (updateErr) => {
+          if (updateErr) {
+            console.error(updateErr);
+            return res.status(500).json({ error: "Failed to redeem token" });
+          }
+
           db.run(
             `
-      INSERT INTO receipts (
-        id,
-        receiptNumber,
-        discordId,
-        userId,
-        productId,
-        token,
-        redeemedAt
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      `,
+            INSERT INTO receipts (
+              id,
+              receiptNumber,
+              discordId,
+              userId,
+              productId,
+              token,
+              redeemedAt
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            `,
             [
               receiptId,
-              receiptNumber,
-              req.headers["x-discord-id"] || "unknown",
+              row.receiptNumber, // 👈 USE EXISTING
+              discordId,
               row.userId,
               row.productId,
               token,
               redeemedAt,
             ],
-            () => {
+            (insertErr) => {
+              if (insertErr) {
+                console.error(insertErr);
+                return res.status(500).json({ error: "Failed to create receipt" });
+              }
+
               res.json({
                 success: true,
                 userId: row.userId,
                 productId: row.productId,
-                receiptNumber,
+                receiptNumber: row.receiptNumber,
                 redeemedAt,
               });
             }
