@@ -17,11 +17,25 @@ db.run(`
     token TEXT UNIQUE,
     userId TEXT,
     productId TEXT,
+    receiptNumber TEXT UNIQUE,
     redeemed INTEGER DEFAULT 0,
     createdAt INTEGER,
-    expiresAt INTEGER,
+    redeemedAt INTEGER,
+    expiresAt INTEGER
+  )
+`);
+
+db.run(`
+  CREATE TABLE IF NOT EXISTS receipts (
+    id TEXT PRIMARY KEY,
+    receiptNumber TEXT UNIQUE,
+    discordId TEXT,
+    userId TEXT,
+    productId TEXT,
+    token TEXT,
     redeemedAt INTEGER
   )
 `);
+
 
 module.exports = db;

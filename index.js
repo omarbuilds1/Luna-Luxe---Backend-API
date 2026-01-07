@@ -30,6 +30,28 @@ function botAuth(req, res, next) {
   next();
 }
 
+app.get("/receipt/:receiptNumber", botAuth, (req, res) => {
+  const { receiptNumber } = req.params;
+
+  db.get(
+    `SELECT * FROM tokens WHERE receiptNumber = ?`,
+    [receiptNumber],
+    (err, row) => {
+      if (err || !row) {
+        return res.status(404).json({ error: "Receipt not found" });
+      }
+
+      res.json({
+        receiptNumber: row.receiptNumber,
+        userId: row.userId,
+        productId: row.productId,
+        redeemedAt: row.redeemedAt,
+        expiresAt: row.expiresAt,
+      });
+    }
+  );
+});
+
 /**
  * Create token (Roblox)
  */
@@ -88,19 +110,50 @@ app.post("/redeem-token", botAuth, async (req, res) => {
         return res.status(400).json({ error: "Token expired" });
       }
 
+      const receiptId = crypto.randomUUID();
+      const receiptNumber = `LL-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
+      const redeemedAt = Date.now();
+
       db.run(
         `
-        UPDATE tokens
-        SET redeemed = 1, redeemedAt = ?
-        WHERE token = ?
-        `,
-        [Date.now(), token],
+  UPDATE tokens
+  SET redeemed = 1, redeemedAt = ?
+  WHERE token = ?
+  `,
+        [redeemedAt, token],
         () => {
-          res.json({
-            success: true,
-            userId: row.userId,
-            productId: row.productId,
-          });
+          db.run(
+            `
+      INSERT INTO receipts (
+        id,
+        receiptNumber,
+        discordId,
+        userId,
+        productId,
+        token,
+        redeemedAt
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      `,
+            [
+              receiptId,
+              receiptNumber,
+              req.headers["x-discord-id"] || "unknown",
+              row.userId,
+              row.productId,
+              token,
+              redeemedAt,
+            ],
+            () => {
+              res.json({
+                success: true,
+                userId: row.userId,
+                productId: row.productId,
+                receiptNumber,
+                redeemedAt,
+              });
+            }
+          );
         }
       );
     }
