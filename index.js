@@ -43,10 +43,10 @@ app.get("/receipt/:receiptNumber", botAuth, (req, res) => {
 
       res.json({
         receiptNumber: row.receiptNumber,
+        discordId: row.discordId,
         userId: row.userId,
         productId: row.productId,
         redeemedAt: row.redeemedAt,
-        expiresAt: row.expiresAt,
       });
     }
   );
