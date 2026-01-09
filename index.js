@@ -56,9 +56,9 @@ app.get("/receipt/:receiptNumber", botAuth, (req, res) => {
  * Create token (Roblox)
  */
 app.post("/create-token", auth, (req, res) => {
-  const { userId, productId } = req.body;
+  const { userId, productId, discordId } = req.body;
 
-  if (!userId || !productId) {
+  if (!userId || !productId || !discordId) {
     return res.status(400).json({ error: "Missing data" });
   }
 
@@ -78,6 +78,7 @@ app.post("/create-token", auth, (req, res) => {
     userId,
     productId,
     receiptNumber,
+    discordId,
     createdAt,
     expiresAt
   )
@@ -89,6 +90,7 @@ app.post("/create-token", auth, (req, res) => {
       userId,
       productId,
       receiptNumber,
+      discordId,
       now,
       expiresAt,
     ],
@@ -123,6 +125,12 @@ app.post("/redeem-token", botAuth, (req, res) => {
     (err, row) => {
       if (err || !row) {
         return res.status(400).json({ error: "Invalid token" });
+      }
+
+      if (row.discordId !== discordId) {
+        return res.status(403).json({
+          error: "This token is linked to another Discord account"
+        });
       }
 
       if (row.redeemed) {
