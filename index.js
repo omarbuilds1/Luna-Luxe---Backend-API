@@ -110,7 +110,8 @@ app.post("/create-token", auth, (req, res) => {
  * Redeem token (Discord bot)
  */
 app.post("/redeem-token", botAuth, (req, res) => {
-  const { token, discordId } = req.body;
+  const { token } = req.body;
+  const discordId = req.headers["x-discord-id"];
 
   if (!token || !discordId) {
     return res.status(400).json({ error: "Missing token or discordId" });
