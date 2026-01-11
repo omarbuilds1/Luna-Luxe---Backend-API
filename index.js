@@ -82,7 +82,7 @@ app.post("/create-token", auth, (req, res) => {
     createdAt,
     expiresAt
   )
-  VALUES (?, ?, ?, ?, ?, ?, ?)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `,
     [
       id,
