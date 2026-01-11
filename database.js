@@ -27,16 +27,6 @@ db.run(`
 `);
 
 db.run(`
-  ALTER TABLE tokens
-  ADD COLUMN discordId TEXT
-`, (err) => {
-  if (err && !err.message.includes("duplicate column")) {
-    console.error("Failed to add discordId column:", err);
-  }
-});
-
-
-db.run(`
   CREATE TABLE IF NOT EXISTS receipts (
     id TEXT PRIMARY KEY,
     receiptNumber TEXT UNIQUE,
