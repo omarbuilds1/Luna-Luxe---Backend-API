@@ -16,6 +16,7 @@ db.run(`
     id TEXT PRIMARY KEY,
     token TEXT UNIQUE,
     userId TEXT,
+    discordId TEXT,
     productId TEXT,
     receiptNumber TEXT UNIQUE,
     redeemed INTEGER DEFAULT 0,
