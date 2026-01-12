@@ -55,65 +55,106 @@ app.get("/receipt/:receiptNumber", botAuth, (req, res) => {
 /**
  * Create token (Roblox)
  */
-app.post("/create-token", auth, (req, res) => {
-  const { userId, productId, discordId } = req.body;
+const roblox = require("./roblox");
+const { sendDM } = require("./discord");
 
-  if (!userId || !productId || !discordId) {
-    return res.status(400).json({ error: "Missing data" });
+app.post("/create-token", auth, async (req, res) => {
+  const { robloxUserId, robloxUsername, productId, discordId } = req.body;
+
+  if (!robloxUserId || !robloxUsername || !productId || !discordId) {
+    return res.status(400).json({ error: "Missing required fields" });
   }
 
-  const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000; // 7 days
-  const token = crypto.randomBytes(32).toString("hex");
-  const id = crypto.randomUUID();
-  const now = Date.now();
+  // ✅ Roblox user validation
+  if (!(await roblox.userExists(robloxUserId))) {
+    return res.status(400).json({ error: "Invalid Roblox user" });
+  }
 
-  const year = new Date().getFullYear();
-  const receiptNumber = `LL-${year}-${Math.floor(100000 + Math.random() * 900000)}`;
+  // ✅ Gamepass validation
+  if (!(await roblox.gamepassExists(productId))) {
+    return res.status(400).json({ error: "Invalid gamepass ID" });
+  }
 
-  db.run(
-    `
-  INSERT INTO tokens (
-    id,
-    token,
-    userId,
-    productId,
-    receiptNumber,
-    discordId,
-    createdAt,
-    expiresAt
-  )
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `,
-    [
-      id,
-      token,
-      userId,
-      productId,
-      receiptNumber,
-      discordId,
-      now,
-      expiresAt,
-    ],
-    (err) => {
-      if (err) {
-        console.error("DB error:", err);
-        return res.status(500).json({ error: "Database error" });
-      }
+  // ✅ Ownership validation
+  if (!(await roblox.userOwnsGamepass(robloxUserId, productId))) {
+    return res.status(403).json({ error: "User does not own this gamepass" });
+  }
 
-      res.json({
-        token,
-        receiptNumber, // 👈 return this to the bot
-      });
+  // ❌ Duplicate prevention
+  db.get(
+    `SELECT * FROM tokens WHERE discordId = ? AND productId = ? AND redeemed = 0`,
+    [discordId, productId],
+    async (err, existing) => {
+      if (err) return res.status(500).json({ error: "DB error" });
+      if (existing)
+        return res
+          .status(409)
+          .json({ error: "Active token already exists" });
+
+      const token = crypto.randomBytes(32).toString("hex");
+      const id = crypto.randomUUID();
+      const now = Date.now();
+      const expiresAt = now + 7 * 24 * 60 * 60 * 1000;
+
+      const receiptNumber = `LL-${new Date().getFullYear()}-${Math.floor(
+        100000 + Math.random() * 900000
+      )}`;
+
+      db.run(
+        `
+        INSERT INTO tokens (
+          id, token, userId, discordId, productId,
+          receiptNumber, createdAt, expiresAt
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `,
+        [
+          id,
+          token,
+          robloxUserId,
+          discordId,
+          productId,
+          receiptNumber,
+          now,
+          expiresAt,
+        ],
+        async () => {
+          const message = `
+🧾 **Luna Luxe Purchase Token**
+👤 Roblox: ${robloxUsername} (${robloxUserId})
+🎮 Product ID: ${productId}
+🔑 Token: \`${token}\`
+⏰ Expires: <t:${Math.floor(expiresAt / 1000)}:R>
+📜 Receipt: ${receiptNumber}
+          `;
+
+          // 📩 DM buyer
+          await sendDM(discordId, message);
+
+          // 📩 DM owner(s)
+          for (const ownerId of process.env.OWNER_IDS.split(",")) {
+            await sendDM(ownerId, `📢 TOKEN CREATED\n${message}`);
+          }
+
+          // 📱 Return token to Roblox
+          res.json({
+            success: true,
+            token,
+            receiptNumber,
+            expiresAt,
+          });
+        }
+      );
     }
   );
 });
+
 
 /**
  * Redeem token (Discord bot)
  */
 app.post("/redeem-token", botAuth, (req, res) => {
-  const { token } = req.body;
-  const discordId = req.headers["x-discord-id"];
+  const { token, discordId } = req.body;
 
   if (!token || !discordId) {
     return res.status(400).json({ error: "Missing token or discordId" });
@@ -129,12 +170,12 @@ app.post("/redeem-token", botAuth, (req, res) => {
 
       if (row.discordId !== discordId) {
         return res.status(403).json({
-          error: "This token is linked to another Discord account"
+          error: "This token is not linked to your Discord account",
         });
       }
 
       if (row.redeemed) {
-        return res.status(400).json({ error: "Token already used" });
+        return res.status(400).json({ error: "Token already redeemed" });
       }
 
       if (Date.now() > row.expiresAt) {
@@ -142,58 +183,41 @@ app.post("/redeem-token", botAuth, (req, res) => {
       }
 
       const redeemedAt = Date.now();
-      const receiptId = crypto.randomUUID();
 
       db.run(
         `
-        UPDATE tokens
-        SET redeemed = 1, redeemedAt = ?
-        WHERE token = ?
-        `,
+  UPDATE tokens
+  SET redeemed = 1, redeemedAt = ?
+  WHERE token = ?
+  `,
         [redeemedAt, token],
-        (updateErr) => {
-          if (updateErr) {
-            console.error(updateErr);
-            return res.status(500).json({ error: "Failed to redeem token" });
-          }
-
+        () => {
           db.run(
             `
-            INSERT INTO receipts (
-              id,
-              receiptNumber,
-              discordId,
-              userId,
-              productId,
-              token,
-              redeemedAt
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            `,
+      INSERT INTO receipts (
+        id, receiptNumber, discordId, userId,
+        productId, token, redeemedAt
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      `,
             [
-              receiptId,
-              row.receiptNumber, // 👈 USE EXISTING
+              crypto.randomUUID(),
+              row.receiptNumber,
               discordId,
               row.userId,
               row.productId,
               token,
               redeemedAt,
-            ],
-            (insertErr) => {
-              if (insertErr) {
-                console.error(insertErr);
-                return res.status(500).json({ error: "Failed to create receipt" });
-              }
-
-              res.json({
-                success: true,
-                userId: row.userId,
-                productId: row.productId,
-                receiptNumber: row.receiptNumber,
-                redeemedAt,
-              });
-            }
+            ]
           );
+
+          res.json({
+            success: true,
+            userId: row.userId,
+            productId: row.productId,
+            receiptNumber: row.receiptNumber,
+            redeemedAt,
+          });
         }
       );
     }
