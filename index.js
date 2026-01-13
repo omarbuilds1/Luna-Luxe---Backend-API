@@ -57,39 +57,46 @@ app.get("/receipt/:receiptNumber", botAuth, (req, res) => {
  */
 const roblox = require("./roblox");
 
-app.post("/create-token", auth, async (req, res) => {
-  const { robloxUserId, robloxUsername, productId, discordId } = req.body;
+app.post("/create-token", async (req, res) => {
+  const {
+    robloxUserId,
+    robloxUsername,
+    productId,
+    discordId,
+    apiSecret
+  } = req.body;
 
+  // 🔐 Roblox-safe auth
+  if (apiSecret !== process.env.API_SECRET) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+
+  // ✅ Validate required fields
   if (!robloxUserId || !robloxUsername || !productId || !discordId) {
     return res.status(400).json({ error: "Missing required fields" });
   }
 
-  // ✅ Roblox user validation
-  if (!(await roblox.userExists(robloxUserId))) {
-    return res.status(400).json({ error: "Invalid Roblox user" });
-  }
-
-  // ✅ Gamepass validation
-  if (!(await roblox.gamepassExists(productId))) {
-    return res.status(400).json({ error: "Invalid gamepass ID" });
-  }
-
-  // ✅ Ownership validation
-  if (!(await roblox.userOwnsGamepass(robloxUserId, productId))) {
-    return res.status(403).json({ error: "User does not own this gamepass" });
-  }
-
-  // ❌ Duplicate prevention
+  // 1️⃣ Prevent duplicate tokens (per user + product)
   db.get(
-    `SELECT * FROM tokens WHERE discordId = ? AND productId = ? AND redeemed = 0`,
+    `
+    SELECT * FROM tokens
+    WHERE discordId = ? AND productId = ? AND redeemed = 0
+    `,
     [discordId, productId],
-    async (err, existing) => {
-      if (err) return res.status(500).json({ error: "DB error" });
-      if (existing)
-        return res
-          .status(409)
-          .json({ error: "Active token already exists" });
+    (err, existing) => {
+      if (err) {
+        console.error(err);
+        return res.status(500).json({ error: "Database error" });
+      }
 
+      if (existing) {
+        return res.status(409).json({
+          error: "You already have an active token for this product",
+        });
+      }
+
+      // 2️⃣ Create token
+      const crypto = require("crypto");
       const token = crypto.randomBytes(32).toString("hex");
       const id = crypto.randomUUID();
       const now = Date.now();
@@ -102,8 +109,14 @@ app.post("/create-token", auth, async (req, res) => {
       db.run(
         `
         INSERT INTO tokens (
-          id, token, userId, discordId, productId,
-          receiptNumber, createdAt, expiresAt
+          id,
+          token,
+          userId,
+          discordId,
+          productId,
+          receiptNumber,
+          createdAt,
+          expiresAt
         )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         `,
@@ -117,29 +130,19 @@ app.post("/create-token", auth, async (req, res) => {
           now,
           expiresAt,
         ],
-        async () => {
-          const message = `
-🧾 **Luna Luxe Purchase Token**
-👤 Roblox: ${robloxUsername} (${robloxUserId})
-🎮 Product ID: ${productId}
-🔑 Token: \`${token}\`
-⏰ Expires: <t:${Math.floor(expiresAt / 1000)}:R>
-📜 Receipt: ${receiptNumber}
-          `;
-
-          // 📩 DM buyer
-          await sendDM(discordId, message);
-
-          // 📩 DM owner(s)
-          for (const ownerId of process.env.OWNER_IDS.split(",")) {
-            await sendDM(ownerId, `📢 TOKEN CREATED\n${message}`);
+        (insertErr) => {
+          if (insertErr) {
+            console.error(insertErr);
+            return res.status(500).json({ error: "Failed to create token" });
           }
 
-          // 📱 Return token to Roblox
           res.json({
             success: true,
             token,
             receiptNumber,
+            productId,
+            robloxUserId,
+            robloxUsername,
             expiresAt,
           });
         }
@@ -147,7 +150,6 @@ app.post("/create-token", auth, async (req, res) => {
     }
   );
 });
-
 
 /**
  * Redeem token (Discord bot)
