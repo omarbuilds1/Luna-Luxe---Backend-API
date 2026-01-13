@@ -56,7 +56,6 @@ app.get("/receipt/:receiptNumber", botAuth, (req, res) => {
  * Create token (Roblox)
  */
 const roblox = require("./roblox");
-const { sendDM } = require("./discord");
 
 app.post("/create-token", auth, async (req, res) => {
   const { robloxUserId, robloxUsername, productId, discordId } = req.body;
