@@ -90,6 +90,27 @@ app.post("/create-token", async (req, res) => {
       }
 
       if (existing) {
+        if (process.env.DEV_MODE === "true") {
+          console.warn(
+            `[DEV_MODE] Removing existing token for discordId=${discordId}, productId=${productId}`
+          );
+
+          db.run(
+            `DELETE FROM tokens WHERE discordId = ? AND productId = ?`,
+            [discordId, productId],
+            (delErr) => {
+              if (delErr) {
+                console.error(delErr);
+                return res.status(500).json({ error: "Failed to reset token" });
+              }
+
+              createToken(); // 👈 continue normally
+            }
+          );
+
+          return;
+        }
+
         return res.status(409).json({
           error: "You already have an active token for this product",
         });
