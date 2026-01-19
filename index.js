@@ -179,8 +179,18 @@ app.post("/redeem-token", botAuth, (req, res) => {
   const token = req.body.token;
   const discordId = req.headers["x-discord-id"];
 
+  // 🔍 DEBUG (temporarily)
+  console.log("REDEEM DEBUG:", {
+    body: req.body,
+    token,
+    discordId,
+    headers: req.headers
+  });
+
   if (!token || !discordId) {
-    return res.status(400).json({ error: "Missing token or discordId" });
+    return res.status(400).json({
+      error: "Missing token or discordId",
+    });
   }
 
   db.get(
@@ -209,20 +219,20 @@ app.post("/redeem-token", botAuth, (req, res) => {
 
       db.run(
         `
-  UPDATE tokens
-  SET redeemed = 1, redeemedAt = ?
-  WHERE token = ?
-  `,
+        UPDATE tokens
+        SET redeemed = 1, redeemedAt = ?
+        WHERE token = ?
+        `,
         [redeemedAt, token],
         () => {
           db.run(
             `
-      INSERT INTO receipts (
-        id, receiptNumber, discordId, userId,
-        productId, token, redeemedAt
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      `,
+            INSERT INTO receipts (
+              id, receiptNumber, discordId, userId,
+              productId, token, redeemedAt
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            `,
             [
               crypto.randomUUID(),
               row.receiptNumber,
