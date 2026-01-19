@@ -65,6 +65,12 @@ app.post("/create-token", async (req, res) => {
     discordId,
     apiSecret
   } = req.body;
+  
+  const safeDiscordId = String(discordId).trim();
+
+  if (!/^\d{17,20}$/.test(safeDiscordId)) {
+    return res.status(400).json({ error: "Invalid Discord ID format" });
+  }
 
   // 🔐 Roblox-safe auth
   if (apiSecret !== process.env.API_SECRET) {
@@ -82,7 +88,7 @@ app.post("/create-token", async (req, res) => {
     SELECT * FROM tokens
     WHERE discordId = ? AND productId = ? AND redeemed = 0
     `,
-    [discordId, productId],
+    [safeDiscordId, productId],
     (err, existing) => {
       if (err) {
         console.error(err);
@@ -97,7 +103,7 @@ app.post("/create-token", async (req, res) => {
 
           db.run(
             `DELETE FROM tokens WHERE discordId = ? AND productId = ?`,
-            [discordId, productId],
+            [safeDiscordId, productId],
             (delErr) => {
               if (delErr) {
                 console.error(delErr);
@@ -145,7 +151,7 @@ app.post("/create-token", async (req, res) => {
           id,
           token,
           robloxUserId,
-          discordId,
+          safeDiscordId,
           productId,
           receiptNumber,
           now,
@@ -177,7 +183,7 @@ app.post("/create-token", async (req, res) => {
  */
 app.post("/redeem-token", botAuth, (req, res) => {
   const token = req.body.token;
-  const discordId = req.headers["x-discord-id"];
+  const discordId = String(req.headers["x-discord-id"]).trim();
 
   // 🔍 DEBUG (temporarily)
   console.log("REDEEM DEBUG:", {
