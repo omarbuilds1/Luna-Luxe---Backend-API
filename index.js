@@ -197,11 +197,19 @@ app.post("/redeem-token", botAuth, (req, res) => {
     `SELECT * FROM tokens WHERE token = ?`,
     [token],
     (err, row) => {
+      console.log("DISCORD ID CHECK:", {
+        tokenDiscordId: row.discordId,
+        tokenDiscordIdType: typeof row.discordId,
+        headerDiscordId: discordId,
+        headerDiscordIdType: typeof discordId,
+        equal: row.discordId === discordId
+      });
+
       if (err || !row) {
         return res.status(400).json({ error: "Invalid token" });
       }
 
-      if (row.discordId !== discordId) {
+      if (String(row.discordId).trim() !== String(discordId).trim()) {
         return res.status(403).json({
           error: "This token is not linked to your Discord account",
         });
