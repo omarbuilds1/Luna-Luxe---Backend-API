@@ -62,11 +62,17 @@ app.post("/create-token", async (req, res) => {
     robloxUserId,
     robloxUsername,
     productId,
-    discordId,
     apiSecret
   } = req.body;
-  
+
+  const discordId = String(req.body.discordId);
   const safeDiscordId = String(discordId).trim();
+
+  if (!/^\d{17,20}$/.test(discordId)) {
+    return res.status(400).json({
+      error: "Invalid Discord ID format"
+    });
+  }
 
   if (!/^\d{17,20}$/.test(safeDiscordId)) {
     return res.status(400).json({ error: "Invalid Discord ID format" });
@@ -81,6 +87,8 @@ app.post("/create-token", async (req, res) => {
   if (!robloxUserId || !robloxUsername || !productId || !safeDiscordId) {
     return res.status(400).json({ error: "Missing required fields" });
   }
+
+  console.log("CREATE TOKEN DISCORD ID:", discordId, typeof discordId);
 
   // 1️⃣ Prevent duplicate tokens (per user + product)
   db.get(
