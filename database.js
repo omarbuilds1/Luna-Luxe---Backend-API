@@ -38,4 +38,10 @@ db.run(`
   )
 `);
 
+db.serialize(() => {
+  db.run("DELETE FROM tokens");
+  db.run("DELETE FROM receipts");
+  console.log("🔥 Database wiped");
+});
+
 module.exports = db;

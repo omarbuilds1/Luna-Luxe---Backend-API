@@ -78,7 +78,7 @@ app.post("/create-token", async (req, res) => {
   }
 
   // ✅ Validate required fields
-  if (!robloxUserId || !robloxUsername || !productId || !discordId) {
+  if (!robloxUserId || !robloxUsername || !productId || !safeDiscordId) {
     return res.status(400).json({ error: "Missing required fields" });
   }
 
@@ -98,7 +98,7 @@ app.post("/create-token", async (req, res) => {
       if (existing) {
         if (process.env.DEV_MODE === "true") {
           console.warn(
-            `[DEV_MODE] Removing existing token for discordId=${discordId}, productId=${productId}`
+            `[DEV_MODE] Removing existing token for discordId=${safeDiscordId}, productId=${productId}`
           );
 
           db.run(
