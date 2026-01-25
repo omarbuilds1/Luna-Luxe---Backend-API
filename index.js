@@ -7,15 +7,11 @@ const db = require("./database");
 
 const app = express();
 app.use(express.json());
-
 app.set("trust proxy", 1);
 
-/**
- * Rate limiter (global)
- */
 const limiter = rateLimit({
-  windowMs: 60 * 1000, // 1 minute
-  max: 30, // 30 requests per IP per minute
+  windowMs: 60 * 1000,
+  max: 30,
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -52,10 +48,7 @@ app.get("/receipt/:receiptNumber", botAuth, (req, res) => {
   );
 });
 
-/**
- * Create token (Roblox)
- */
-const roblox = require("./roblox");
+// -->> [ Token Creation - Functionility ] <<--
 
 app.post("/create-token", async (req, res) => {
   const {
@@ -78,19 +71,16 @@ app.post("/create-token", async (req, res) => {
     return res.status(400).json({ error: "Invalid Discord ID format" });
   }
 
-  // 🔐 Roblox-safe auth
   if (apiSecret !== process.env.API_SECRET) {
     return res.status(401).json({ error: "Unauthorized" });
   }
 
-  // ✅ Validate required fields
   if (!robloxUserId || !robloxUsername || !productId || !safeDiscordId) {
     return res.status(400).json({ error: "Missing required fields" });
   }
 
   console.log("CREATE TOKEN DISCORD ID:", discordId, typeof discordId);
 
-  // 1️⃣ Prevent duplicate tokens (per user + product)
   db.get(
     `
     SELECT * FROM tokens
@@ -118,7 +108,7 @@ app.post("/create-token", async (req, res) => {
                 return res.status(500).json({ error: "Failed to reset token" });
               }
 
-              createToken(); // 👈 continue normally
+              createToken();
             }
           );
 
@@ -130,7 +120,6 @@ app.post("/create-token", async (req, res) => {
         });
       }
 
-      // 2️⃣ Create token
       const crypto = require("crypto");
       const token = crypto.randomBytes(32).toString("hex");
       const id = crypto.randomUUID();
@@ -186,9 +175,8 @@ app.post("/create-token", async (req, res) => {
   );
 });
 
-/**
- * Redeem token (Discord bot)
- */
+// -->> [ Token Redemption - Functionility ] <<--
+
 app.post("/redeem-token", botAuth, (req, res) => {
   const token = req.body.token;
   const discordId = String(req.headers["x-discord-id"]).trim();
@@ -279,9 +267,126 @@ app.post("/redeem-token", botAuth, (req, res) => {
   );
 });
 
-/**
- * Health check
- */
+// -->> [ Roblox WebAPI - Functionility ] <<--
+
+const fetch = (...args) =>
+  import("node-fetch").then(({ default: fetch }) => fetch(...args));
+
+const cache = new Map();
+
+function getCached(key) {
+  const entry = cache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expires) {
+    cache.delete(key);
+    return null;
+  }
+  return entry.data;
+}
+
+function setCache(key, data, ttl = 5 * 60 * 1000) {
+  cache.set(key, {
+    data,
+    expires: Date.now() + ttl,
+  });
+}
+
+app.post("/roblox/user-full-profile", async (req, res) => {
+  const { userId } = req.body;
+
+  if (!userId || isNaN(userId)) {
+    return res.status(400).json({ error: "Invalid or missing userId" });
+  }
+
+  if (req.headers["x-game-secret"] !== process.env.ROBLOX_GAME_SECRET) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+
+  const cacheKey = `roblox-full:${userId}`;
+  const cached = getCached(cacheKey);
+  if (cached) return res.json(cached);
+
+  try {
+    const gamesRes = await fetch(
+      `https://games.roblox.com/v2/users/${userId}/games?accessFilter=Public&limit=50`
+    );
+    if (!gamesRes.ok) throw new Error("Failed to fetch games");
+    const gamesData = await gamesRes.json();
+
+    const games = gamesData.data || [];
+    const placeIds = games.map(g => g.rootPlace.id).join(",");
+
+    let thumbnails = {};
+    if (placeIds.length > 0) {
+      const thumbRes = await fetch(
+        `https://thumbnails.roblox.com/v1/places/gameicons?placeIds=${placeIds}&size=512x512&format=Png&isCircular=false`
+      );
+      const thumbData = await thumbRes.json();
+
+      for (const t of thumbData.data) {
+        thumbnails[t.targetId] = t.imageUrl;
+      }
+    }
+
+    let gamepasses = [];
+
+    for (const game of games) {
+      const gpRes = await fetch(
+        `https://games.roblox.com/v1/games/${game.id}/game-passes?limit=50`
+      );
+      if (!gpRes.ok) continue;
+
+      const gpData = await gpRes.json();
+      for (const gp of gpData.data || []) {
+        gamepasses.push({
+          gameId: game.id,
+          gameName: game.name,
+          passId: gp.id,
+          name: gp.name,
+          price: gp.price,
+        });
+      }
+    }
+
+    const assetsRes = await fetch(
+      `https://catalog.roblox.com/v1/search/items/details?Category=Clothing&CreatorTargetId=${userId}&Limit=50`
+    );
+    if (!assetsRes.ok) throw new Error("Failed to fetch assets");
+
+    const assetsData = await assetsRes.json();
+    const assets = (assetsData.data || []).map(a => ({
+      assetId: a.id,
+      name: a.name,
+      price: a.price,
+      type: a.assetType.name,
+      thumbnail: a.thumbnail?.imageUrl || null,
+    }));
+
+    const payload = {
+      success: true,
+      userId,
+      games: games.map(game => ({
+        gameId: game.id,
+        placeId: game.rootPlace.id,
+        name: game.name,
+        visits: game.visits,
+        playing: game.playing,
+        thumbnail: thumbnails[game.rootPlace.id] || null,
+      })),
+      gamepasses,
+      assets,
+    };
+
+    setCache(cacheKey, payload);
+    res.json(payload);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to fetch Roblox data" });
+  }
+});
+
+// -->> [ Uptime - Connectivity ] <<--
+
 app.get("/", (req, res) => {
   res.json({ status: "Luna Luxe API online" });
 });
