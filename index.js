@@ -269,10 +269,8 @@ app.post("/redeem-token", botAuth, (req, res) => {
 
 // -->> [ Roblox WebAPI - Functionility ] <<--
 
-const fetch = (...args) =>
-  import("node-fetch").then(({ default: fetch }) => fetch(...args));
-
 const cache = new Map();
+const fetch = global.fetch;
 
 function getCached(key) {
   const entry = cache.get(key);
