@@ -298,7 +298,7 @@ app.post("/roblox/user-full-profile", async (req, res) => {
     return res.status(400).json({ error: "Invalid or missing userId" });
   }
 
-  if (req.headers["x-game-secret"] !== process.env.ROBLOX_GAME_SECRET) {
+  if (req.headers["x-game-secret"] !== process.env.API_SECRET) {
     return res.status(401).json({ error: "Unauthorized" });
   }
 
