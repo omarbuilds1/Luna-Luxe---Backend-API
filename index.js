@@ -289,7 +289,31 @@ function setCache(key, data, ttl = 5 * 60 * 1000) {
   });
 }
 
-async function fetchAssets(userId) {
+async function safeFetch(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Fetch failed: ${url}`);
+  return res.json();
+}
+
+async function fetchGamepasses(creatorType, creatorId) {
+  const url =
+    `https://catalog.roblox.com/v1/search/items/details` +
+    `?Category=GamePass` +
+    `&CreatorType=${creatorType}` +
+    `&CreatorTargetId=${creatorId}` +
+    `&Limit=50`;
+
+  const data = await safeFetch(url);
+
+  return (data.data || []).map(p => ({
+    passId: p.id,
+    name: p.name,
+    price: p.price,
+    thumbnail: p.thumbnail?.imageUrl || null,
+  }));
+}
+
+async function fetchAssets(creatorType, creatorId) {
   const results = [];
   const subcategories = ["ClassicShirts", "ClassicPants"];
 
@@ -298,22 +322,24 @@ async function fetchAssets(userId) {
       `https://catalog.roblox.com/v1/search/items/details` +
       `?Category=Clothing` +
       `&Subcategory=${sub}` +
-      `&CreatorType=User` +
-      `&CreatorTargetId=${userId}` +
+      `&CreatorType=${creatorType}` +
+      `&CreatorTargetId=${creatorId}` +
       `&Limit=50`;
 
-    const res = await fetch(url);
-    if (!res.ok) continue;
+    try {
+      const data = await safeFetch(url);
 
-    const data = await res.json();
-    for (const item of data.data || []) {
-      results.push({
-        assetId: item.id,
-        name: item.name,
-        price: item.price,
-        type: sub,
-        thumbnail: item.thumbnail?.imageUrl || null,
-      });
+      for (const item of data.data || []) {
+        results.push({
+          assetId: item.id,
+          name: item.name,
+          price: item.price,
+          type: sub,
+          thumbnail: item.thumbnail?.imageUrl || null,
+        });
+      }
+    } catch {
+      continue;
     }
   }
 
@@ -336,66 +362,62 @@ app.post("/roblox/user-full-profile", async (req, res) => {
   if (cached) return res.json(cached);
 
   try {
-    const gamesRes = await fetch(
+    const gamesData = await safeFetch(
       `https://games.roblox.com/v2/users/${userId}/games?accessFilter=Public&limit=50`
     );
-    if (!gamesRes.ok) throw new Error("Failed to fetch games");
 
-    const gamesData = await gamesRes.json();
     const games = gamesData.data || [];
 
-    const placeIds = games
-      .map(g => g.rootPlace?.id)
-      .filter(Boolean)
-      .join(",");
+    const creators = new Map();
 
-    const thumbnails = {};
+    for (const game of games) {
+      const c = game.creator;
+      if (!c) continue;
+      creators.set(`${c.type}:${c.id}`, {
+        type: c.type,
+        id: c.id,
+        name: c.name,
+      });
+    }
+
+    const placeIds = games.map(g => g.rootPlace.id).join(",");
+    let thumbnails = {};
 
     if (placeIds.length > 0) {
-      const thumbRes = await fetch(
+      const thumbData = await safeFetch(
         `https://thumbnails.roblox.com/v1/places/gameicons?placeIds=${placeIds}&size=512x512&format=Png&isCircular=false`
       );
 
-      if (thumbRes.ok) {
-        const thumbData = await thumbRes.json();
-        for (const t of thumbData.data || []) {
-          thumbnails[t.targetId] = t.imageUrl;
-        }
+      for (const t of thumbData.data || []) {
+        thumbnails[t.targetId] = t.imageUrl;
       }
     }
 
-    const gamepasses = [];
+    let gamepasses = [];
+    let assets = [];
 
-    for (const game of games) {
-      const gpRes = await fetch(
-        `https://games.roblox.com/v1/games/${game.id}/game-passes?limit=50`
-      );
-      if (!gpRes.ok) continue;
+    for (const creator of creators.values()) {
+      const [passes, creatorAssets] = await Promise.all([
+        fetchGamepasses(creator.type, creator.id),
+        fetchAssets(creator.type, creator.id),
+      ]);
 
-      const gpData = await gpRes.json();
-      for (const gp of gpData.data || []) {
-        gamepasses.push({
-          gameId: game.id,
-          gameName: game.name,
-          passId: gp.id,
-          name: gp.name,
-          price: gp.price,
-        });
-      }
+      gamepasses.push(...passes);
+      assets.push(...creatorAssets);
     }
-
-    const assets = await fetchAssets(userId);
 
     const payload = {
       success: true,
       userId,
-      games: games.map(game => ({
-        gameId: game.id,
-        placeId: game.rootPlace?.id || null,
-        name: game.name,
-        visits: game.visits,
-        playing: game.playing,
-        thumbnail: thumbnails[game.rootPlace?.id] || null,
+      creators: [...creators.values()],
+      games: games.map(g => ({
+        gameId: g.id,
+        placeId: g.rootPlace.id,
+        name: g.name,
+        visits: g.visits,
+        playing: g.playing,
+        creator: g.creator,
+        thumbnail: thumbnails[g.rootPlace.id] || null,
       })),
       gamepasses,
       assets,
@@ -403,7 +425,6 @@ app.post("/roblox/user-full-profile", async (req, res) => {
 
     setCache(cacheKey, payload);
     res.json(payload);
-
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Failed to fetch Roblox data" });
