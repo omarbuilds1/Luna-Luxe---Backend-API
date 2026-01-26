@@ -269,8 +269,8 @@ app.post("/redeem-token", botAuth, (req, res) => {
 
 // -->> [ Roblox WebAPI - Functionility ] <<--
 
-const cache = new Map();
 const fetch = global.fetch;
+const cache = new Map();
 
 function getCached(key) {
   const entry = cache.get(key);
@@ -283,16 +283,13 @@ function getCached(key) {
 }
 
 function setCache(key, data, ttl = 5 * 60 * 1000) {
-  cache.set(key, {
-    data,
-    expires: Date.now() + ttl,
-  });
+  cache.set(key, { data, expires: Date.now() + ttl });
 }
 
 async function safeFetch(url) {
   const res = await fetch(url, {
     headers: {
-      "User-Agent": "LunaLuxeBackend/1.0"
+      "User-Agent": "Luna-Luxe-Backend"
     }
   });
 
@@ -303,8 +300,8 @@ async function safeFetch(url) {
   return res;
 }
 
-async function fetchGamepassesForGames(games) {
-  const results = [];
+async function fetchGamepasses(games) {
+  const passes = [];
 
   for (const game of games) {
     try {
@@ -315,7 +312,7 @@ async function fetchGamepassesForGames(games) {
       const data = await res.json();
 
       for (const pass of data.data || []) {
-        results.push({
+        passes.push({
           universeId: game.id,
           gameName: game.name,
           passId: pass.id,
@@ -329,10 +326,10 @@ async function fetchGamepassesForGames(games) {
     }
   }
 
-  return results;
+  return passes;
 }
 
-async function fetchUserAssets(userId) {
+async function fetchAssets(creatorType, creatorId) {
   const results = [];
   const subcategories = ["ClassicShirts", "ClassicPants"];
 
@@ -342,8 +339,8 @@ async function fetchUserAssets(userId) {
         `https://catalog.roblox.com/v1/search/items/details` +
         `?Category=Clothing` +
         `&Subcategory=${sub}` +
-        `&CreatorType=User` +
-        `&CreatorTargetId=${userId}` +
+        `&CreatorType=${creatorType}` +
+        `&CreatorTargetId=${creatorId}` +
         `&Limit=50`
       );
 
@@ -355,11 +352,13 @@ async function fetchUserAssets(userId) {
           name: item.name,
           price: item.price,
           type: sub,
+          creatorType,
+          creatorId,
           thumbnail: item.thumbnail?.imageUrl ?? null,
         });
       }
     } catch {
-      console.warn(`⚠️ Failed asset fetch for ${sub}`);
+      console.warn(`⚠️ Failed asset fetch for ${creatorType}:${creatorId}`);
     }
   }
 
@@ -382,15 +381,26 @@ app.post("/roblox/user-full-profile", async (req, res) => {
   if (cached) return res.json(cached);
 
   try {
-    // ---------------- GAMES ----------------
     const gamesRes = await safeFetch(
       `https://games.roblox.com/v2/users/${userId}/games?accessFilter=Public&limit=50`
     );
-
     const gamesData = await gamesRes.json();
     const games = gamesData.data || [];
 
-    // ---------------- THUMBNAILS ----------------
+    const userGames = [];
+    const groupGames = new Map();
+
+    for (const game of games) {
+      if (game.creator?.type === "Group") {
+        if (!groupGames.has(game.creator.id)) {
+          groupGames.set(game.creator.id, []);
+        }
+        groupGames.get(game.creator.id).push(game);
+      } else {
+        userGames.push(game);
+      }
+    }
+
     const placeIds = games.map(g => g.rootPlace.id).join(",");
     const thumbnails = {};
 
@@ -406,22 +416,29 @@ app.post("/roblox/user-full-profile", async (req, res) => {
       }
     }
 
-    // ---------------- GAMEPASSES ----------------
-    const gamepasses = await fetchGamepassesForGames(games);
+    const gamepasses = [
+      ...(await fetchGamepasses(userGames)),
+      ...(await fetchGamepasses([].concat(...groupGames.values())))
+    ];
 
-    // ---------------- USER ASSETS ----------------
-    const assets = await fetchUserAssets(userId);
+    const assets = [
+      ...(await fetchAssets("User", userId)),
+      ...(await Promise.all(
+        [...groupGames.keys()].map(id => fetchAssets("Group", id))
+      )).flat()
+    ];
 
     const payload = {
       success: true,
       userId,
-      games: games.map(g => ({
-        universeId: g.id,
-        placeId: g.rootPlace.id,
-        name: g.name,
-        visits: g.visits,
-        playing: g.playing,
-        thumbnail: thumbnails[g.rootPlace.id] ?? null,
+      games: games.map(game => ({
+        universeId: game.id,
+        placeId: game.rootPlace.id,
+        name: game.name,
+        visits: game.visits,
+        playing: game.playing,
+        creator: game.creator,
+        thumbnail: thumbnails[game.rootPlace.id] || null,
       })),
       gamepasses,
       assets,
